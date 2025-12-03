@@ -1,0 +1,745 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>塩化ナトリウムの溶解シミュレーション (共有版)</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/marked/12.0.2/marked.min.js"></script>
+    <style>
+        body { margin: 0; overflow: hidden; background-color: #e0f2fe; font-family: 'Helvetica Neue', Arial, sans-serif; }
+        #canvas-container { position: relative; width: 100vw; height: 100vh; }
+        canvas { display: block; width: 100%; height: 100%; }
+        
+        /* Controls Panel */
+        .controls {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            background: rgba(255, 255, 255, 0.95);
+            padding: 20px;
+            border-radius: 16px;
+            box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.1);
+            width: 320px; /* Fixed width for consistency */
+            max-width: 90vw;
+            max-height: 90vh;
+            overflow-y: auto;
+            border: 1px solid rgba(255,255,255,0.5);
+            transition: max-height 0.3s ease-in-out, padding-bottom 0.3s;
+        }
+
+        /* Minimized State */
+        .controls.minimized {
+            max-height: 60px; /* Height of just the header */
+            overflow: hidden;
+            padding-bottom: 0;
+        }
+        
+        /* Header Container for Title and Toggle */
+        .controls-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 12px;
+        }
+
+        .minimize-btn {
+            background: transparent;
+            border: none;
+            color: #64748b;
+            cursor: pointer;
+            padding: 4px;
+            border-radius: 4px;
+            transition: background 0.2s;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+        .minimize-btn:hover {
+            background: #f1f5f9;
+            color: #334155;
+        }
+
+        /* AI Panel */
+        .ai-panel {
+            margin-top: 20px;
+            padding-top: 20px;
+            border-top: 2px solid #e2e8f0;
+        }
+
+        .legend-item { display: flex; align-items: center; margin-bottom: 8px; font-size: 14px; color: #334155; }
+        .dot { width: 12px; height: 12px; border-radius: 50%; margin-right: 8px; display: inline-block; }
+        
+        /* Buttons */
+        .btn {
+            background-color: #0284c7; color: white; border: none; padding: 10px 16px;
+            border-radius: 8px; cursor: pointer; font-weight: bold; width: 100%; margin-top: 8px;
+            transition: all 0.2s;
+            font-size: 14px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+        }
+        .btn:hover { background-color: #0369a1; transform: translateY(-1px); }
+        .btn:active { transform: translateY(0); }
+        .btn-secondary { background-color: #64748b; }
+        .btn-secondary:hover { background-color: #475569; }
+        .btn-ai { 
+            background: linear-gradient(135deg, #6366f1 0%, #a855f7 100%);
+            border: 1px solid rgba(255,255,255,0.2);
+        }
+        .btn-ai:hover { 
+            background: linear-gradient(135deg, #4f46e5 0%, #9333ea 100%);
+            box-shadow: 0 4px 12px rgba(168, 85, 247, 0.3);
+        }
+
+        /* Chat/Output Area */
+        .ai-output {
+            margin-top: 15px;
+            background: #f1f5f9;
+            padding: 12px;
+            border-radius: 8px;
+            font-size: 13px;
+            color: #334155;
+            min-height: 60px;
+            display: none;
+            line-height: 1.5;
+        }
+        .ai-output p { margin: 0 0 8px 0; }
+        .ai-output strong { color: #0f172a; }
+
+        /* Loading Spinner */
+        .loading {
+            display: inline-block;
+            width: 16px;
+            height: 16px;
+            border: 2px solid rgba(255,255,255,0.3);
+            border-radius: 50%;
+            border-top-color: #fff;
+            animation: spin 1s ease-in-out infinite;
+        }
+        @keyframes spin { to { transform: rotate(360deg); } }
+
+        /* Quiz Styles */
+        .quiz-option {
+            display: block;
+            width: 100%;
+            text-align: left;
+            padding: 8px;
+            margin: 4px 0;
+            background: white;
+            border: 1px solid #cbd5e1;
+            border-radius: 6px;
+            cursor: pointer;
+            transition: background 0.2s;
+        }
+        .quiz-option:hover { background: #e2e8f0; }
+        .quiz-option.correct { background: #dcfce7; border-color: #22c55e; }
+        .quiz-option.wrong { background: #fee2e2; border-color: #ef4444; }
+
+        /* Input Group */
+        .input-group {
+            display: flex;
+            gap: 5px;
+            margin-top: 10px;
+        }
+        .ai-input {
+            flex: 1;
+            padding: 8px;
+            border: 1px solid #cbd5e1;
+            border-radius: 6px;
+            font-size: 13px;
+        }
+        
+        /* Toggle Icon Rotate */
+        .icon-rotate {
+            transition: transform 0.3s;
+        }
+        .minimized .icon-rotate {
+            transform: rotate(180deg);
+        }
+    </style>
+</head>
+<body>
+
+<div id="canvas-container">
+    <canvas id="simCanvas"></canvas>
+    
+    <div class="controls" id="controlsPanel">
+        <div class="controls-header">
+            <h2 class="text-xl font-bold text-slate-800 m-0">NaCl 溶解シミュ</h2>
+            <button class="minimize-btn" onclick="toggleControls()" title="最小化/展開">
+                <svg class="icon-rotate" width="20" height="20" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7" />
+                </svg>
+            </button>
+        </div>
+        
+        <!-- Content to hide when minimized -->
+        <div class="controls-content">
+            <div class="legend-item">
+                <span class="dot" style="background: #a855f7;"></span>
+                <span>ナトリウムイオン ($Na^+$)</span>
+            </div>
+            <div class="legend-item">
+                <span class="dot" style="background: #22c55e;"></span>
+                <span>塩化物イオン ($Cl^-$)</span>
+            </div>
+            <div class="legend-item">
+                <span class="dot" style="background: conic-gradient(#ef4444 0% 33%, #cbd5e1 33% 66%, #cbd5e1 66% 100%);"></span>
+                <span>水分子 ($H_2O$)</span>
+            </div>
+    
+            <p class="text-xs text-slate-600 mt-2 mb-4">
+                水分子が3つ結合してイオンを取り囲み、水和する様子を観察できます。
+            </p>
+    
+            <button class="btn btn-secondary" onclick="resetSimulation()">
+                <svg width="16" height="16" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" /></svg>
+                リセット
+            </button>
+    
+            <!-- AI Features Section -->
+            <div class="ai-panel">
+                <h3 class="text-sm font-bold text-slate-700 mb-2 flex items-center gap-2">
+                    <span class="text-indigo-500">✨</span> AI ラボパートナー
+                </h3>
+                
+                <button class="btn btn-ai" onclick="askAIExplain()" id="btn-explain">
+                    今の状況を解説
+                </button>
+                
+                <button class="btn btn-ai" onclick="generateQuiz()" id="btn-quiz">
+                    理解度クイズ
+                </button>
+    
+                <div class="input-group">
+                    <input type="text" id="ai-command-input" class="ai-input" placeholder="例: もっと熱くして..." onkeypress="if(event.key === 'Enter') processAICommand()">
+                    <button class="btn btn-ai" style="width: auto; margin:0;" onclick="processAICommand()" id="btn-command">
+                        送信
+                    </button>
+                </div>
+    
+                <div id="ai-output" class="ai-output"></div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+    const canvas = document.getElementById('simCanvas');
+    const ctx = canvas.getContext('2d');
+    
+    // UI Logic
+    function toggleControls() {
+        const panel = document.getElementById('controlsPanel');
+        panel.classList.toggle('minimized');
+    }
+
+    // --- GEMINI API CONFIGURATION ---
+    const apiKey = ""; // Set by environment
+    
+    async function callGemini(prompt, isJson = false) {
+        if (!apiKey) {
+            alert("API Key is missing. This feature requires the Gemini API.");
+            return null;
+        }
+
+        const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-09-2025:generateContent?key=${apiKey}`;
+        
+        let systemInstruction = "あなたは親切な化学の先生です。日本の学生に向けて、わかりやすく、科学的に正確な説明をしてください。";
+        if (isJson) systemInstruction += " Output MUST be valid JSON only, no markdown.";
+
+        const payload = {
+            contents: [{ parts: [{ text: prompt }] }],
+            systemInstruction: { parts: [{ text: systemInstruction }] },
+            generationConfig: {
+                temperature: 0.7,
+                responseMimeType: isJson ? "application/json" : "text/plain"
+            }
+        };
+
+        try {
+            const response = await fetch(url, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload)
+            });
+            const data = await response.json();
+            const text = data.candidates?.[0]?.content?.parts?.[0]?.text;
+            return text;
+        } catch (error) {
+            console.error("Gemini API Error:", error);
+            return null;
+        }
+    }
+
+    // --- AI FEATURES UI LOGIC ---
+    
+    const outputDiv = document.getElementById('ai-output');
+
+    function showLoading(btnId) {
+        const btn = document.getElementById(btnId);
+        const originalText = btn.innerText;
+        btn.innerHTML = '<div class="loading"></div> 生成中...';
+        btn.disabled = true;
+        outputDiv.style.display = 'none';
+        return () => {
+            btn.innerHTML = originalText;
+            btn.disabled = false;
+        };
+    }
+
+    // 1. Explain State
+    async function askAIExplain() {
+        const restoreBtn = showLoading('btn-explain');
+        
+        const dissolvedCount = ions.filter(i => i.state === 'dissolved').length;
+        const latticeCount = ions.filter(i => i.state !== 'dissolved').length;
+        const total = ions.length;
+        const progress = Math.round((dissolvedCount / total) * 100);
+        
+        const prompt = `
+            現在のシミュレーション状況:
+            - 溶解したイオン: ${dissolvedCount}個
+            - 結晶に残っているイオン: ${latticeCount}個
+            - 溶解の進行度: ${progress}%
+            
+            この状況について、今何が起きているか（水分子の動きやイオンの結合など）を小学生〜中学生向けに2〜3文で解説してください。
+            特に、水分子が3つ結合してイオンを包み込んでいる「水和」の様子に注目して説明してください。
+        `;
+
+        const response = await callGemini(prompt);
+        restoreBtn();
+        
+        if (response) {
+            outputDiv.innerHTML = `<strong>🎓 AI先生の解説:</strong><br>${marked.parse(response)}`;
+            outputDiv.style.display = 'block';
+        }
+    }
+
+    // 2. Generate Quiz
+    async function generateQuiz() {
+        const restoreBtn = showLoading('btn-quiz');
+        
+        const prompt = `
+            塩化ナトリウムの溶解、イオン結合、水和数（特に3配位）、極性などに関する3択クイズを1問作成してください。
+            
+            JSON形式で返してください:
+            {
+                "question": "問題文",
+                "options": ["選択肢1", "選択肢2", "選択肢3"],
+                "correctIndex": 0,
+                "explanation": "正解の解説"
+            }
+        `;
+
+        const responseText = await callGemini(prompt, true);
+        restoreBtn();
+
+        if (responseText) {
+            try {
+                const quiz = JSON.parse(responseText);
+                let html = `<strong>📝 クイズ:</strong><br><p class="mb-2 font-bold">${quiz.question}</p>`;
+                quiz.options.forEach((opt, idx) => {
+                    html += `<div class="quiz-option" onclick="checkAnswer(this, ${idx}, ${quiz.correctIndex}, '${quiz.explanation.replace(/'/g, "\\'")}')">${opt}</div>`;
+                });
+                outputDiv.innerHTML = html;
+                outputDiv.style.display = 'block';
+            } catch (e) {
+                outputDiv.innerHTML = "クイズの生成に失敗しました。もう一度試してください。";
+                outputDiv.style.display = 'block';
+            }
+        }
+    }
+
+    window.checkAnswer = (el, selected, correct, explanation) => {
+        const options = document.querySelectorAll('.quiz-option');
+        options.forEach(opt => opt.style.pointerEvents = 'none'); 
+        
+        if (selected === correct) {
+            el.classList.add('correct');
+            el.innerHTML += ' ✅ 正解！';
+        } else {
+            el.classList.add('wrong');
+            options[correct].classList.add('correct');
+        }
+        
+        const explainDiv = document.createElement('div');
+        explainDiv.className = 'mt-3 text-xs text-slate-600 border-t pt-2';
+        explainDiv.innerHTML = `<strong>解説:</strong> ${explanation}`;
+        outputDiv.appendChild(explainDiv);
+    };
+
+    // 3. Natural Language Control
+    async function processAICommand() {
+        const input = document.getElementById('ai-command-input');
+        const text = input.value.trim();
+        if (!text) return;
+
+        const restoreBtn = showLoading('btn-command');
+        
+        const prompt = `
+            User command: "${text}"
+            
+            Current Simulation Parameters:
+            - temperature (speed multiplier): current ${simParams.temperature} (range 0.1 to 5.0)
+            - waterCount: current ${waters.length} (range 10 to 200)
+            - reset: boolean (true if user wants to restart/reset)
+            
+            Interpret the user's intent and return a JSON object with updated parameters. Only include changed parameters.
+            Example: {"temperature": 3.0} or {"waterCount": 150} or {"reset": true}
+            If the request is irrelevant, return empty JSON {}.
+        `;
+
+        const responseText = await callGemini(prompt, true);
+        restoreBtn();
+
+        if (responseText) {
+            try {
+                const changes = JSON.parse(responseText);
+                let message = "設定を変更しました: ";
+                let applied = false;
+
+                if (changes.reset) {
+                    resetSimulation();
+                    message = "シミュレーションをリセットしました。";
+                    applied = true;
+                } else {
+                    if (typeof changes.temperature === 'number') {
+                        simParams.temperature = Math.max(0.1, Math.min(5.0, changes.temperature));
+                        message += `温度(速度)を ${simParams.temperature}倍 に変更。`;
+                        applied = true;
+                    }
+                    if (typeof changes.waterCount === 'number') {
+                        const newCount = Math.max(10, Math.min(200, Math.round(changes.waterCount)));
+                        updateWaterCount(newCount);
+                        message += `水分子を ${newCount}個 に変更。`;
+                        applied = true;
+                    }
+                }
+                
+                if (!applied) message = "その操作は理解できませんでした。";
+                
+                outputDiv.innerHTML = `<span class="text-green-600">⚡ ${message}</span>`;
+                outputDiv.style.display = 'block';
+                input.value = '';
+
+            } catch (e) {
+                console.error(e);
+            }
+        }
+    }
+
+    // --- SIMULATION LOGIC ---
+
+    // Constants
+    let width, height;
+    
+    // Physics & Simulation State
+    let ions = [];
+    let waters = [];
+    let animationId;
+    
+    const simParams = {
+        temperature: 1.0 
+    };
+    
+    const CRYSTAL_ROWS = 4;
+    const CRYSTAL_COLS = 4;
+    const ION_RADIUS_NA = 14;
+    const ION_RADIUS_CL = 20; 
+    const WATER_COUNT_DEFAULT = 100; // Increased default to support hydration
+    
+    class Vector {
+        constructor(x, y) { this.x = x; this.y = y; }
+        add(v) { return new Vector(this.x + v.x, this.y + v.y); }
+        sub(v) { return new Vector(this.x - v.x, this.y - v.y); }
+        mult(n) { return new Vector(this.x * n, this.y * n); }
+        mag() { return Math.sqrt(this.x * this.x + this.y * this.y); }
+        normalize() { 
+            const m = this.mag(); 
+            return m === 0 ? new Vector(0, 0) : new Vector(this.x / m, this.y / m); 
+        }
+        dist(v) { return Math.sqrt((this.x - v.x)**2 + (this.y - v.y)**2); }
+    }
+
+    class Ion {
+        constructor(type, gridX, gridY) {
+            this.type = type; 
+            this.gridX = gridX;
+            this.gridY = gridY;
+            this.radius = type === 'Na' ? ION_RADIUS_NA : ION_RADIUS_CL;
+            this.color = type === 'Na' ? '#a855f7' : '#22c55e'; 
+            this.label = type === 'Na' ? 'Na⁺' : 'Cl⁻';
+            
+            const spacing = 42;
+            const startX = width / 2 - (CRYSTAL_COLS * spacing) / 2 + spacing/2;
+            const startY = height / 2 - (CRYSTAL_ROWS * spacing) / 2 + spacing/2;
+            
+            this.pos = new Vector(startX + gridX * spacing, startY + gridY * spacing);
+            this.vel = new Vector(0, 0);
+            
+            this.state = 'lattice'; 
+            this.hydrationCount = 0; 
+            this.shakeTimer = 0;
+            this.attachedWaters = []; 
+        }
+
+        draw() {
+            ctx.beginPath();
+            ctx.arc(this.pos.x, this.pos.y, this.radius, 0, Math.PI * 2);
+            ctx.fillStyle = this.color;
+            ctx.fill();
+            ctx.strokeStyle = 'white';
+            ctx.lineWidth = 2;
+            ctx.stroke();
+            
+            ctx.fillStyle = 'white';
+            ctx.font = 'bold 12px Arial';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(this.label, this.pos.x, this.pos.y);
+        }
+
+        update() {
+            const temp = simParams.temperature;
+
+            if (this.state === 'lattice') {
+                if (Math.random() < 0.05 * temp) {
+                    this.pos.x += (Math.random() - 0.5) * 0.5 * temp;
+                    this.pos.y += (Math.random() - 0.5) * 0.5 * temp;
+                }
+            } else if (this.state === 'shaking') {
+                this.pos.x += (Math.random() - 0.5) * 2 * temp;
+                this.pos.y += (Math.random() - 0.5) * 2 * temp;
+                this.shakeTimer += temp;
+                
+                // Wait for 3 waters (or almost 3) before dissolving
+                if (this.shakeTimer > 60 && this.hydrationCount >= 3) {
+                    this.state = 'dissolved';
+                    const center = new Vector(width/2, height/2);
+                    const dir = this.pos.sub(center).normalize();
+                    this.vel = dir.mult(1.5 * temp);
+                }
+            } else if (this.state === 'dissolved') {
+                this.pos = this.pos.add(this.vel.mult(temp));
+                
+                if (this.pos.x < this.radius || this.pos.x > width - this.radius) this.vel.x *= -1;
+                if (this.pos.y < this.radius || this.pos.y > height - this.radius) this.vel.y *= -1;
+                
+                this.vel = this.vel.mult(0.99);
+                this.vel.x += (Math.random() - 0.5) * 0.1 * temp;
+                this.vel.y += (Math.random() - 0.5) * 0.1 * temp;
+            }
+        }
+    }
+
+    class Water {
+        constructor() {
+            this.pos = new Vector(Math.random() * width, Math.random() * height);
+            const center = new Vector(width/2, height/2);
+            if (this.pos.dist(center) < 100) {
+                this.pos.y = this.pos.y < height/2 ? this.pos.y - 100 : this.pos.y + 100;
+            }
+
+            this.vel = new Vector((Math.random() - 0.5) * 2, (Math.random() - 0.5) * 2);
+            this.angle = Math.random() * Math.PI * 2;
+            this.targetIon = null; 
+        }
+
+        draw() {
+            ctx.save();
+            ctx.translate(this.pos.x, this.pos.y);
+            ctx.rotate(this.angle);
+
+            // Oxygen
+            ctx.beginPath();
+            ctx.arc(0, 0, 8, 0, Math.PI * 2);
+            ctx.fillStyle = '#ef4444';
+            ctx.fill();
+
+            // Hydrogens
+            ctx.beginPath();
+            ctx.arc(6, -6, 5, 0, Math.PI * 2);
+            ctx.fillStyle = '#cbd5e1';
+            ctx.fill();
+            
+            ctx.beginPath();
+            ctx.arc(6, 6, 5, 0, Math.PI * 2);
+            ctx.fillStyle = '#cbd5e1';
+            ctx.fill();
+
+            ctx.restore();
+        }
+
+        update() {
+            const temp = simParams.temperature;
+
+            if (this.targetIon) {
+                const desiredDist = this.targetIon.radius + 14;
+                const toIon = this.targetIon.pos.sub(this.pos);
+                const dist = toIon.mag();
+                
+                // Spring force to ion
+                if (dist > desiredDist) {
+                    this.vel = this.vel.add(toIon.normalize().mult(0.2 * temp));
+                } else if (dist < desiredDist - 2) {
+                    this.vel = this.vel.sub(toIon.normalize().mult(0.2 * temp));
+                }
+
+                // --- NEW: Repulsion from other attached waters for spacing ---
+                if (this.targetIon.attachedWaters.length > 1) {
+                    for (let other of this.targetIon.attachedWaters) {
+                        if (other !== this) {
+                            const diff = this.pos.sub(other.pos);
+                            const d = diff.mag();
+                            if (d > 0 && d < 25) { // If too close to neighbor
+                                this.vel = this.vel.add(diff.normalize().mult(0.3 * temp));
+                            }
+                        }
+                    }
+                }
+
+                let targetAngle = Math.atan2(toIon.y, toIon.x);
+                if (this.targetIon.type === 'Na') targetAngle += Math.PI; 
+
+                let angleDiff = targetAngle - this.angle;
+                while (angleDiff > Math.PI) angleDiff -= Math.PI * 2;
+                while (angleDiff < -Math.PI) angleDiff += Math.PI * 2;
+                this.angle += angleDiff * 0.1 * temp;
+                
+                this.pos = this.pos.add(this.vel.mult(temp));
+                this.pos = this.pos.add(this.targetIon.vel.mult(temp)); 
+                this.vel = this.vel.mult(0.9); 
+
+            } else {
+                this.pos = this.pos.add(this.vel.mult(temp));
+                
+                if (this.pos.x < 0 || this.pos.x > width) this.vel.x *= -1;
+                if (this.pos.y < 0 || this.pos.y > height) this.vel.y *= -1;
+
+                this.angle += (Math.random() - 0.5) * 0.1 * temp;
+                
+                for (let ion of ions) {
+                    if (ion.state === 'lattice' || ion.state === 'shaking') {
+                        const d = this.pos.dist(ion.pos);
+                        if (d < 80 && Math.random() < 0.02 * temp) {
+                            // CHANGED: Limit to 3
+                            if (ion.hydrationCount < 3) {
+                                this.targetIon = ion;
+                                ion.hydrationCount++;
+                                ion.attachedWaters.push(this);
+                                if (ion.state === 'lattice') ion.state = 'shaking';
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    function init() {
+        resize();
+        window.addEventListener('resize', resize);
+        resetSimulation();
+        loop();
+    }
+
+    function resize() {
+        width = window.innerWidth;
+        height = window.innerHeight;
+        canvas.width = width;
+        canvas.height = height;
+    }
+
+    function updateWaterCount(count) {
+        if (count > waters.length) {
+            const add = count - waters.length;
+            for(let i=0; i<add; i++) waters.push(new Water());
+        } 
+        else if (count < waters.length) {
+            let removed = 0;
+            const toRemove = waters.length - count;
+            waters = waters.filter(w => {
+                if (removed < toRemove && !w.targetIon) {
+                    removed++;
+                    return false;
+                }
+                return true;
+            });
+            while (waters.length > count) waters.pop();
+        }
+    }
+
+    function resetSimulation() {
+        ions = [];
+        waters = [];
+        simParams.temperature = 1.0;
+        
+        for (let r = 0; r < CRYSTAL_ROWS; r++) {
+            for (let c = 0; c < CRYSTAL_COLS; c++) {
+                const type = (r + c) % 2 === 0 ? 'Na' : 'Cl';
+                ions.push(new Ion(type, c, r));
+            }
+        }
+
+        for (let i = 0; i < WATER_COUNT_DEFAULT; i++) {
+            waters.push(new Water());
+        }
+        
+        outputDiv.style.display = 'none';
+        outputDiv.innerHTML = '';
+        document.getElementById('ai-command-input').value = '';
+    }
+
+    function loop() {
+        ctx.clearRect(0, 0, width, height);
+
+        waters.forEach(w => {
+            if (!w.targetIon) {
+                w.update();
+                w.draw();
+            }
+        });
+
+        ions.filter(i => i.state !== 'dissolved').forEach(i => {
+            i.update();
+            i.draw();
+        });
+
+        ions.filter(i => i.state === 'dissolved').forEach(i => {
+            i.update();
+            i.draw();
+        });
+
+        waters.forEach(w => {
+            if (w.targetIon) {
+                w.update();
+                w.draw();
+            }
+        });
+        
+        ctx.globalAlpha = 0.3;
+        ctx.strokeStyle = '#3b82f6';
+        ctx.lineWidth = 1;
+        waters.forEach(w => {
+            if (w.targetIon && w.pos.dist(w.targetIon.pos) < 50) {
+                ctx.beginPath();
+                ctx.moveTo(w.pos.x, w.pos.y);
+                ctx.lineTo(w.targetIon.pos.x, w.targetIon.pos.y);
+                ctx.stroke();
+            }
+        });
+        ctx.globalAlpha = 1.0;
+
+        animationId = requestAnimationFrame(loop);
+    }
+
+    init();
+
+</script>
+</body>
+</html>
